@@ -145,7 +145,7 @@ jobs:
           }
           echo "✅ Basic smoke test passed"
 
-  # ═══════════════════════════════════════════════════════════
+   # ═══════════════════════════════════════════════════════════
   # 4. E2E ТЕСТЫ (Проверяем реальный продакшн после деплоя)
   # ══════════════════════════════════════════════════════════
   e2e:
@@ -155,16 +155,19 @@ jobs:
     timeout-minutes: 15
     
     env:
-      APP_URL: ${{ vars.PROD_URL }}
+      # Важно: имя переменной должно совпадать с тем, что ждет config.py (BASE_URL)
+      BASE_URL: ${{ vars.PROD_URL }} 
       TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
       TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
       E2E_BYPASS_TOKEN: ${{ secrets.E2E_BYPASS_TOKEN }}
+      TESTING_MODE: true
     
     steps:
       - name: Checkout QA tests repo
         uses: actions/checkout@v4
         with:
           repository: mikarchevski/qa-tests
+          path: qa-tests # Клонируем в отдельную папку, чтобы не конфликтовать с основным кодом, если он есть
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -172,38 +175,34 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
 
-      - name: Create .env file for QA tests with testing mode
-        run: |
-          echo "TESTING_MODE=true" >> .env
-          echo "APP_URL=${{ env.APP_URL }}" >> .env
-          echo "TEST_USERNAME=${{ env.TEST_USERNAME }}" >> .env
-          echo "TEST_PASSWORD=${{ env.TEST_PASSWORD }}" >> .env
-          
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('**/requirements.txt') }}
-          restore-keys: |
-            playwright-${{ runner.os }}-
-
       - name: Install test dependencies
-        run: pip install -r requirements.txt
+        run: |
+          cd qa-tests
+          pip install -r requirements.txt
 
       - name: Install Chromium
-        run: playwright install --with-deps chromium
-
-      - name: Run E2E tests
         run: |
-          # Ensure testing mode is set for the tests
-          TESTING_MODE=true pytest -v --alluredir=allure-results --browser=chromium
+          cd qa-tests
+          playwright install --with-deps chromium
+
+      - name: Run E2E tests against Production
+        run: |
+          cd qa-tests
+          # Передаем переменные окружения явно, чтобы config.py их подхватил
+          pytest -v --alluredir=allure-results --browser=chromium
+        env:
+          BASE_URL: ${{ vars.PROD_URL }}
+          TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
+          TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
+          E2E_BYPASS_TOKEN: ${{ secrets.E2E_BYPASS_TOKEN }}
+          TESTING_MODE: true
 
       - name: Upload Allure results
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: allure-results
-          path: allure-results/
+          path: qa-tests/allure-results/
           retention-days: 7
 
       - name: Upload failure screenshots
@@ -211,7 +210,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: failure-screenshots
-          path: screenshots/
+          path: qa-tests/screenshots/
           retention-days: 7
 
   # ═══════════════════════════════════════════════════════════
