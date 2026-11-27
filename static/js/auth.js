@@ -14,6 +14,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const usernameError = document.getElementById('usernameError');
     const passwordError = document.getElementById('passwordError');
     const passwordConfirmError = document.getElementById('passwordConfirmError');
+    const errorMessage = document.getElementById('errorMessage');
+    const inviteCodeInput = document.querySelector('input[name="invite_code"]');
+    const inviteCodeError = document.getElementById('inviteCodeError');
+    const serverInvalidInviteCode = inviteCodeInput?.dataset.serverInvalid === 'true'
+        ? inviteCodeInput.value
+        : null;
 
     // ИСПРАВЛЕНИЕ 1: Читаем реальное состояние из скрытого поля, которое отдал сервер!
     let isRegisterMode = registerModeInput.value === '1';
@@ -79,9 +85,14 @@ document.addEventListener('DOMContentLoaded', () => {
         clearError(usernameInput, usernameError);
         clearError(passwordInput, passwordError);
         clearError(passwordConfirmInput, passwordConfirmError);
-        const inviteError = document.getElementById('inviteCodeError');
-        const inviteInput = document.querySelector('input[name="invite_code"]');
-        if (inviteInput && inviteError) clearError(inviteInput, inviteError);
+        if (inviteCodeInput && inviteCodeError) {
+            clearError(inviteCodeInput, inviteCodeError);
+            delete inviteCodeInput.dataset.serverInvalid;
+        }
+        if (errorMessage) {
+            errorMessage.textContent = '';
+            errorMessage.classList.remove('visible');
+        }
     }
 
     function validateUsername() {
@@ -122,8 +133,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     function validateInviteCode() {
         if (!isRegisterMode) return true;
-        const inviteCodeInput = document.querySelector('input[name="invite_code"]');
-        const inviteCodeError = document.getElementById('inviteCodeError');
 
         if (!inviteCodeInput || !inviteCodeError) return true;
 
@@ -131,9 +140,19 @@ document.addEventListener('DOMContentLoaded', () => {
             showError(inviteCodeInput, inviteCodeError, 'Введите код приглашения');
             return false;
         }
-        clearError(inviteCodeInput, inviteCodeError);
+        if (inviteCodeInput.value !== serverInvalidInviteCode) {
+            clearError(inviteCodeInput, inviteCodeError);
+            delete inviteCodeInput.dataset.serverInvalid;
+        }
         return true;
     }
+
+    inviteCodeInput?.addEventListener('input', () => {
+        if (inviteCodeInput.value !== serverInvalidInviteCode) {
+            clearError(inviteCodeInput, inviteCodeError);
+            delete inviteCodeInput.dataset.serverInvalid;
+        }
+    });
 
     usernameInput.addEventListener('input', () => {
         if (usernameInput.classList.contains('input-error')) validateUsername();

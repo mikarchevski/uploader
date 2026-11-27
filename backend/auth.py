@@ -1,5 +1,5 @@
 # backend/auth.py
-from flask import request, flash, jsonify, session, redirect, url_for, render_template, current_app
+from flask import request, jsonify, session, redirect, url_for, render_template, current_app
 from backend.extensions import limiter
 import logging
 from .database import get_user_by_username, create_user, verify_password
@@ -39,7 +39,7 @@ def register_auth_routes(app):
         user_ip = request.remote_addr
 
         # Функция возврата формы с ошибкой БЕЗ редиректа
-        def render_registration_error(message):
+        def render_registration_error(message, error_field=None):
             print(f"⚠️ ОШИБКА РЕГИСТРАЦИИ: {message}")
             return render_template(
                 'auth.html',  # <--- ИСПОЛЬЗУЕМ НОВЫЙ ЧИСТЫЙ ФАЙЛ
@@ -48,7 +48,8 @@ def register_auth_routes(app):
                 password=password,
                 password_confirm=password_confirm,
                 invite_code=invite_code,
-                error=message
+                error=message,
+                error_field=error_field
             )
 
         if not is_register:
@@ -60,8 +61,13 @@ def register_auth_routes(app):
                 session['username'] = user['username']
                 return redirect('/')
             else:
-                flash('Неверный логин или пароль', 'error')
-                return redirect(url_for('login'))
+                return render_template(
+                    'auth.html',
+                    is_register=False,
+                    username=username,
+                    password=password,
+                    error='Неправильный логин или пароль'
+                )
         else:
             # --- ЛОГИКА РЕГИСТРАЦИИ ---
             print(f"✅ Обработка регистрации для: {username}")
@@ -81,7 +87,10 @@ def register_auth_routes(app):
 
                 invite = validate_invite_code(invite_code)
                 if not invite:
-                    return render_registration_error('Недействительный или использованный код приглашения')
+                    return render_registration_error(
+                        'Недействительный или использованный код приглашения',
+                        error_field='invite_code'
+                    )
 
                 if create_user(username, password):
                     new_user = get_user_by_username(username)

@@ -89,10 +89,6 @@ export function getIconForFile(filename) {
     return '📁';
 }
 
-// utils.js
-/**
-Копирует текст в буфер обмена
-*/
 /**
 Копирует текст в буфер обмена и показывает уведомление
 */
@@ -115,6 +111,7 @@ export function showToast(message, isError = false) {
 
     const toast = document.createElement('div');
     toast.id = 'toast-notification';
+    toast.setAttribute('data-testid', 'toast-message');
     toast.textContent = message;
 
     // Стили для тоста
@@ -153,5 +150,5 @@ export function showToast(message, isError = false) {
                 toast.remove();
             }
         }, 300);
-    }, 2000);
+    }, 10000);
 }

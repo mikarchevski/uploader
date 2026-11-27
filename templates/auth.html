@@ -52,7 +52,9 @@
             <div class="form-group" data-testid="invite-code-form-group" id="inviteCodeGroup"
                 style="display: {{ 'block' if is_register else 'none' }};">
                 <label class="form-label" data-testid="invite-code-label">Код приглашения</label>
-                <input type="text" data-testid="invite-code-input" name="invite_code" class="form-input"
+                <input type="text" data-testid="invite-code-input" name="invite_code"
+                    class="form-input{% if error_field == 'invite_code' %} input-error{% endif %}"
+                    {% if error_field == 'invite_code' %}data-server-invalid="true"{% endif %}
                     autocomplete="off" value="{{ invite_code or '' }}">
                 <div class="field-error" id="inviteCodeError"></div>
             </div>
