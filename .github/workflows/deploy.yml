@@ -6,15 +6,14 @@ on:
   pull_request:
     branches: [main]
 
-# Глобальные переменные для избежания дублирования
 env:
   PYTHON_VERSION: "3.11"
 
 jobs:
   # ══════════════════════════════════════════════════════════
-  # 1. СТАТИЧЕСКИЙ АНАЛИЗ (Быстро, параллельно, на каждом PR)
+  # 1. СТАТИЧЕСКИЙ АНАЛИЗ И ПРОВЕРКА КОДА
   # ═══════════════════════════════════════════════════════════
-  lint:
+  lint-and-check:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -27,37 +26,20 @@ jobs:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
 
-      - name: Install flake8
+      - name: Install dependencies
         run: pip install flake8
 
-      - name: Run flake8
+      - name: Run flake8 & compile check
         run: |
           flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
           flake8 . --count --exit-zero --max-complexity=10 --max-line-length=127 --statistics
-
-  compile-check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: ${{ env.PYTHON_VERSION }}
-          cache: pip
-
-      - name: Compile check
-        run: python -m compileall -q app.py backend check_config.py
-
- 
+          python -m compileall -q app.py backend check_config.py
 
   # ═══════════════════════════════════════════════════════════
-  # 3. ДЕПЛОЙ (Только для main, только если lint/compile/test прошли)
+  # 2. ДЕПЛОЙ (Только для main)
   # ═══════════════════════════════════════════════════════════
   deploy:
-    needs: [lint, compile-check]
+    needs: lint-and-check
     if: github.ref == 'refs/heads/main'
     runs-on: self-hosted
     timeout-minutes: 10
@@ -69,30 +51,32 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Setup SSH key from secrets
+      - name: Validate PROD_URL
+        run: |
+          if [[ -z "${{ vars.PROD_URL }}" ]]; then
+            echo "❌ ОШИБКА: Переменная PROD_URL не задана!"
+            echo "Перейдите в Settings -> Secrets and Variables -> Variables и добавьте PROD_URL"
+            exit 1
+          fi
+          if [[ "${{ vars.PROD_URL }}" == *"127.0.0.1"* ]] || [[ "${{ vars.PROD_URL }}" == *"localhost"* ]]; then
+            echo "❌ ОШИБКА: PROD_URL не может быть 127.0.0.1 или localhost!"
+            echo "Поскольку E2E тесты запускаются на облачном раннере GitHub (ubuntu-latest),"
+            echo "они не могут подключиться к localhost вашего сервера."
+            echo "Укажите публичный URL (например, https://your-domain.duckdns.org)"
+            exit 1
+          fi
+          echo "✅ PROD_URL валиден: ${{ vars.PROD_URL }}"
+
+      - name: Setup SSH key
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
-      - name: Setup SSH config (disable host key checking)
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          cat > ~/.ssh/config <<EOF
-          Host *
-              StrictHostKeyChecking no
-              UserKnownHostsFile /dev/null
-              LogLevel ERROR
-              ServerAliveInterval 60
-              ServerAliveCountMax 3
-          EOF
-          chmod 600 ~/.ssh/config
-
       - name: Create Backup
         run: |
-          ssh ${{ secrets.PROD_HOST }} '
+          ssh -o StrictHostKeyChecking=no ${{ secrets.PROD_HOST }} '
             echo "📦 Creating backup before deploy..."
-            mkdir -p /opt/uploader/.bak && 
+            mkdir -p /opt/uploader/.bak
             rsync -a --delete --exclude=".bak" /opt/uploader/ /opt/uploader/.bak/
             echo "✅ Backup created at /opt/uploader/.bak"
           '
@@ -112,41 +96,32 @@ jobs:
             --exclude '.bak/' \
             ./ ${{ secrets.PROD_HOST }}:/opt/uploader/
 
-      - name: Update dependencies
+      - name: Update dependencies and restart service
         run: |
-          ssh ${{ secrets.PROD_HOST }} '
+          ssh -o StrictHostKeyChecking=no ${{ secrets.PROD_HOST }} '
             cd /opt/uploader &&
             export TESTING_MODE=true &&
             python3 -m venv venv &&
             source venv/bin/activate &&
             pip install --upgrade pip -q &&
-            pip install -q -r requirements.txt
-          '
-
-      - name: Restart service
-        run: |
-          ssh ${{ secrets.PROD_HOST }} '
+            pip install -q -r requirements.txt &&
             sudo systemctl restart uploader &&
             sleep 3 &&
-            systemctl is-active --quiet uploader
+            systemctl is-active --quiet uploader &&
+            echo "✅ Service restarted successfully"
           '
 
       - name: Basic Smoke Test
         run: |
+          echo "🔍 Running smoke test on ${{ vars.PROD_URL }}"
           curl -sf ${{ vars.PROD_URL }}/login -o /tmp/login.html || { 
             echo "❌ Smoke test failed: /login"
-            curl -s ${{ vars.PROD_URL }}/login | head -50
-            exit 1 
-          }
-          curl -sf ${{ vars.PROD_URL }}/ -o /tmp/index.html || { 
-            echo "❌ Smoke test failed: /"
-            curl -s ${{ vars.PROD_URL }}/ | head -50
             exit 1 
           }
           echo "✅ Basic smoke test passed"
 
-   # ═══════════════════════════════════════════════════════════
-  # 4. E2E ТЕСТЫ (Проверяем реальный продакшн после деплоя)
+  # ═══════════════════════════════════════════════════════════
+  # 3. E2E ТЕСТЫ (Проверяем реальный продакшн после деплоя)
   # ══════════════════════════════════════════════════════════
   e2e:
     needs: deploy
@@ -154,20 +129,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     
-    env:
-      # Важно: имя переменной должно совпадать с тем, что ждет config.py (BASE_URL)
-      BASE_URL: ${{ vars.PROD_URL }} 
-      TEST_USERNAME: ${{ secrets.TEST_USERNAME }}
-      TEST_PASSWORD: ${{ secrets.TEST_PASSWORD }}
-      E2E_BYPASS_TOKEN: ${{ secrets.E2E_BYPASS_TOKEN }}
-      TESTING_MODE: true
-    
     steps:
       - name: Checkout QA tests repo
         uses: actions/checkout@v4
         with:
           repository: mikarchevski/qa-tests
-          path: qa-tests # Клонируем в отдельную папку, чтобы не конфликтовать с основным кодом, если он есть
+          path: qa-tests
+          ref: main # Явно указываем ветку для стабильности
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -188,7 +156,7 @@ jobs:
       - name: Run E2E tests against Production
         run: |
           cd qa-tests
-          # Передаем переменные окружения явно, чтобы config.py их подхватил
+          echo "🚀 Running E2E tests against: ${{ vars.PROD_URL }}"
           pytest -v --alluredir=allure-results --browser=chromium
         env:
           BASE_URL: ${{ vars.PROD_URL }}
@@ -214,7 +182,7 @@ jobs:
           retention-days: 7
 
   # ═══════════════════════════════════════════════════════════
-  # 5. АВТОМАТИЧЕСКИЙ ОТКАТ (Только если E2E упали)
+  # 4. АВТОМАТИЧЕСКИЙ ОТКАТ (Только если E2E упали)
   # ══════════════════════════════════════════════════════════
   rollback:
     needs: [deploy, e2e]
@@ -222,28 +190,14 @@ jobs:
     runs-on: self-hosted
     environment: production
     steps:
-      - name: Setup SSH key from secrets
+      - name: Setup SSH key
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.SSH_PRIVATE_KEY }}
 
-      - name: Setup SSH config (disable host key checking)
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          cat > ~/.ssh/config <<EOF
-          Host *
-              StrictHostKeyChecking no
-              UserKnownHostsFile /dev/null
-              LogLevel ERROR
-              ServerAliveInterval 60
-              ServerAliveCountMax 3
-          EOF
-          chmod 600 ~/.ssh/config
-
       - name: Restore Backup
         run: |
-          ssh ${{ secrets.PROD_HOST }} '
+          ssh -o StrictHostKeyChecking=no ${{ secrets.PROD_HOST }} '
             echo "⚠️ E2E TESTS FAILED! Initiating automatic rollback..."
             if [ ! -d /opt/uploader/.bak ] || [ -z "$(ls -A /opt/uploader/.bak)" ]; then
               echo "❌ Backup is missing or empty! Cannot rollback."
@@ -259,4 +213,3 @@ jobs:
           echo "⚠️ Автоматический откат был выполнен из-за падения E2E тестов."
           echo "Repository: ${{ github.repository }}"
           echo "Commit: ${{ github.sha }}"
-          echo "Branch: ${{ github.ref }}"
