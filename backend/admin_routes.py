@@ -10,13 +10,14 @@ from backend.database import (
     list_all_users,
     get_user_by_id,
     count_all_users,
-    create_invite_code,        # <-- Добавьте
-    list_invite_codes,         # <-- Добавьте
-    delete_invite_code         # <-- Добавьте
+    create_invite_code,
+    list_invite_codes,         
+    delete_invite_code         
 )
 from werkzeug.security import check_password_hash
 import logging
 from datetime import datetime
+from flask import jsonify
 
 def register_admin_routes(app):
     logger = logging.getLogger(__name__)
@@ -87,7 +88,6 @@ def register_admin_routes(app):
         return redirect(url_for('admin_login'))
 
         # --- СПИСОК ПОЛЬЗОВАТЕЛЕЙ ---
-        # --- СПИСОК ПОЛЬЗОВАТЕЛЕЙ ---
     @app.route('/admin/users')
     @admin_domain_required
     @admin_login_required
@@ -138,7 +138,32 @@ def register_admin_routes(app):
         # GET - показываем список
         invite_codes = list_invite_codes()
         return render_template('admin/invites.html', invite_codes=invite_codes)
-    
+
+    @app.route('/api/admin/invites', methods=['POST'])
+    @admin_domain_required
+    @admin_login_required
+    def api_create_invite():
+        """Создаёт новый инвайт-код. Принимает JSON."""
+        data = request.get_json()
+        
+        if not data or 'code' not in data:
+            return jsonify({'success': False, 'error': 'Code is required'}), 400
+        
+        code = data['code'].strip().upper()
+        
+        if len(code) < 3:
+            return jsonify({'success': False, 'error': 'Code must be at least 3 characters'}), 400
+        
+        admin_id = session.get('admin_id')
+        
+        if create_invite_code(code, admin_id):
+            return jsonify({
+                'success': True,
+                'message': f'Invite code "{code}" created',
+                'code': code
+            }), 201
+        else:
+            return jsonify({'success': False, 'error': 'Code already exists'}), 409
     @app.route('/admin/invites/<int:code_id>/delete', methods=['POST'])
     @admin_domain_required
     @admin_login_required
