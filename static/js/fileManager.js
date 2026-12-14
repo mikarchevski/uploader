@@ -92,17 +92,18 @@ export function initFileManager(filesListContainer, fileCountLabel, folderNav = 
         btnConfirmDelete.onclick = async (e) => {
             e.stopPropagation();
             if (!pendingDeleteItem) return;
-            
+
+            const itemToDelete = pendingDeleteItem;
             closeDeleteModal(); 
             
-            if (pendingDeleteItem.type === 'folder') {
-                await performFolderDelete(pendingDeleteItem.path);
-            } else if (pendingDeleteItem.type === 'multiple') {
+            if (itemToDelete.type === 'folder') {
+                await performFolderDelete(itemToDelete.path);
+            } else if (itemToDelete.type === 'multiple') {
                 // Удаляем все выбранные элементы
                 const fileIds = [];
                 const folderPaths = [];
                 
-                pendingDeleteItem.items.forEach(item => {
+                itemToDelete.items.forEach(item => {
                     if (item.type === 'file') {
                         fileIds.push(item.id);
                     } else if (item.type === 'folder') {
@@ -122,7 +123,7 @@ export function initFileManager(filesListContainer, fileCountLabel, folderNav = 
                 
                 clearSelection();
             } else {
-                await performBulkDelete([pendingDeleteItem.id]);
+                await performBulkDelete([itemToDelete.id]);
             }
         };
     }
@@ -311,40 +312,37 @@ export function initFileManager(filesListContainer, fileCountLabel, folderNav = 
         // --- Удаление ПАПКИ ---
     async function performFolderDelete(folderPath) {
         try {
-            console.log(`[DEBUG] Attempting to delete folder: "${folderPath}"`);
-            console.log(`[DEBUG] Folder path type: ${typeof folderPath}`);
-            console.log(`[DEBUG] Folder path length: ${folderPath ? folderPath.length : 0}`);
-            
             const res = await csrfFetch('/api/delete/bulk', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ folder_path: folderPath })
             });
-            
-            console.log(`[DEBUG] Response status: ${res.status}`);
-            
-            const data = await res.json();
-            console.log(`[DEBUG] Response data:`, data);
-            
-            if (data.success) {
-                const folderCard = document.querySelector(`.file-card[data-folder-path="${folderPath}"]`);
-                if (folderCard) {
-                    folderCard.style.opacity = '0';
-                    folderCard.style.transform = 'scale(0.9)';
-                    setTimeout(() => folderCard.remove(), 200);
-                }
 
-                window.dispatchEvent(new CustomEvent('folderDeleted', { 
-                    detail: { folderPath } 
-                }));
-                
-                showToast('Папка успешно удалена');
-                clearSelection();
-            } else {
-                showToast(data.error || 'Ошибка при удалении папки', true);
+            const data = await res.json();
+            if (!res.ok || data?.success !== true) {
+                const errorMessage = typeof data?.error === 'string'
+                    ? data.error
+                    : 'Ошибка при удалении папки';
+                showToast(errorMessage, true);
+                return;
             }
+
+            const folderCard = Array.from(filesListContainer.querySelectorAll('.folder-card'))
+                .find(card => card.dataset.folderPath === folderPath);
+            if (folderCard) {
+                folderCard.style.opacity = '0';
+                folderCard.style.transform = 'scale(0.9)';
+                setTimeout(() => folderCard.remove(), 200);
+            }
+
+            window.dispatchEvent(new CustomEvent('folderDeleted', {
+                detail: { folderPath, deletedCount: data.deleted_count || 0 }
+            }));
+
+            showToast('Папка успешно удалена');
+            clearSelection();
         } catch (err) {
-            console.error("[DEBUG] Delete folder error:", err);
+            console.error('Delete folder error:', err);
             showToast('Ошибка сети при удалении', true);
         }
     }

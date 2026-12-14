@@ -34,16 +34,22 @@ export class UploadManager {
                 const uploadItem = cancelBtn.closest('.upload-item');
                 if (!uploadItem) return;
 
-                // Ищем индекс этого элемента в очереди
-                const queueItem = this.queue.find(item => {
-                    if (item.uiItem && item.uiItem.element === uploadItem) {
-                        return true;
-                    }
-                    if (item.parentUi && item.parentUi.element === uploadItem) {
-                        return true;
-                    }
-                    return false;
-                });
+                const folderItems = this.queue.filter(
+                    item => item.parentUi && item.parentUi.element === uploadItem
+                );
+
+                if (folderItems.length > 0) {
+                    folderItems.forEach(item => {
+                        item.cancelled = true;
+                        if (item.xhr) item.xhr.abort();
+                    });
+                    folderItems[0].parentUi.setCancelled();
+                    return;
+                }
+
+                const queueItem = this.queue.find(
+                    item => item.uiItem && item.uiItem.element === uploadItem
+                );
 
                 if (!queueItem) {
                     return;
@@ -62,10 +68,6 @@ export class UploadManager {
                     queueItem.uiItem.setCancelled();
                 }
 
-                // Если это часть папки
-                if (queueItem.parentUi) {
-                    queueItem.parentUi.updateProgress();
-                }
             });
         }
     }
@@ -168,40 +170,67 @@ export class UploadManager {
         const barEl = itemEl.querySelector('.progress-bar');
         const detailsEl = itemEl.querySelector('.folder-details');
 
-        let completedCount = 0;
+        const progressByFile = new Map();
+        const completedFiles = new Set();
+        const failedFiles = new Set();
+        let aggregateProgress = 0;
         let isCancelled = false;
 
-        cancelBtn.onclick = () => {
-            isCancelled = true;
-            itemEl.classList.add('cancelled');
-            statusEl.textContent = '⛔ Отмена...';
+        const parentUi = {
+            element: itemEl,
+            updateProgress: (path, percent) => {
+                if (isCancelled || completedFiles.has(path)) return;
+                const previousProgress = progressByFile.get(path) || 0;
+                const nextProgress = Math.max(previousProgress, Math.min(100, percent));
+                progressByFile.set(path, nextProgress);
+                aggregateProgress += nextProgress - previousProgress;
+
+                statusEl.textContent = `Загружено ${completedFiles.size} из ${totalFiles} файлов`;
+                barEl.style.width = (aggregateProgress / totalFiles) + '%';
+            },
+            completeFile: (path) => {
+                if (isCancelled || completedFiles.has(path)) return;
+                completedFiles.add(path);
+                aggregateProgress += 100 - (progressByFile.get(path) || 0);
+                progressByFile.set(path, 100);
+                barEl.style.width = (aggregateProgress / totalFiles) + '%';
+
+                if (completedFiles.size === totalFiles) {
+                    if (failedFiles.size > 0) {
+                        statusEl.textContent = `⚠️ Завершено с ошибками (${failedFiles.size})`;
+                        itemEl.classList.add('error');
+                        itemEl.classList.remove('success');
+                    } else {
+                        statusEl.textContent = `✅ Загружено ${totalFiles} файлов`;
+                        itemEl.classList.add('success');
+                        itemEl.classList.remove('error');
+                    }
+                    cancelBtn.style.display = 'none';
+                }
+            },
+            setError: (message, path) => {
+                if (!completedFiles.has(path)) {
+                    statusEl.textContent = `Ошибка: ${message}`;
+                }
+                failedFiles.add(path);
+                parentUi.completeFile(path);
+            },
+            setCancelled: () => {
+                isCancelled = true;
+                itemEl.classList.add('cancelled');
+                statusEl.textContent = '⛔ Отменено';
+                cancelBtn.style.display = 'none';
+            }
         };
 
         // 4. Добавляем все файлы в очередь с ссылкой на родительский UI
         allFilesMap.forEach((file, filePath) => {
+            progressByFile.set(filePath, 0);
             this.queue.push({
                 file,
+                filePath,
                 isPartOfFolder: true,
-                parentUi: {
-                    element: itemEl,
-                    updateProgress: () => {
-                        if (isCancelled) return;
-                        completedCount++;
-                        const percent = (completedCount / totalFiles) * 100;
-                        barEl.style.width = percent + '%';
-
-                        if (completedCount === totalFiles) {
-                            statusEl.textContent = '✅ Готово';
-                            itemEl.classList.add('success');
-                            cancelBtn.style.display = 'none';
-                            setTimeout(() => itemEl.remove(), 3000);
-                        }
-                    },
-                    setError: (msg) => {
-                        statusEl.textContent = '❌ Ошибка: ' + msg;
-                        itemEl.classList.add('error');
-                    }
-                },
+                parentUi,
                 cancelled: false
             });
         });
@@ -345,7 +374,9 @@ export class UploadManager {
             if (err.message !== 'Cancelled' && err.name !== 'AbortError') {
                 console.error("Ошибка при загрузке:", queueItem.file.name, err);
                 if (queueItem.uiItem) queueItem.uiItem.setError('Ошибка');
-                if (queueItem.parentUi) queueItem.parentUi.setError('Ошибка в файле: ' + queueItem.file.name);
+                if (queueItem.parentUi) {
+                    queueItem.parentUi.setError('Ошибка в файле: ' + queueItem.file.name, queueItem.filePath);
+                }
             }
         } finally {
             this.queue.shift();
@@ -388,6 +419,9 @@ export class UploadManager {
                         // 2. Передаем колбэк для обновления прогресса во время хеширования (0% -> 40%)
                         hash = await computeFileHash(file, (percent) => {
                             if (uiItem) uiItem.setProgress(percent);
+                            if (queueItem.parentUi) {
+                                queueItem.parentUi.updateProgress(queueItem.filePath, percent);
+                            }
                         });
                     } catch (e) {
                         if (e.message === 'FileNotReadable') {
@@ -408,7 +442,7 @@ export class UploadManager {
 
                 if (skipFile) {
                     if (queueItem.parentUi) {
-                        queueItem.parentUi.updateProgress();
+                        queueItem.parentUi.setError('Файл недоступен', queueItem.filePath);
                     } else if (uiItem) {
                         uiItem.setStatus('⚠️ Пропущен');
                         uiItem.setSuccess();
@@ -435,7 +469,7 @@ export class UploadManager {
                 if (checkData.exists && checkData.owned) {
                     if (uiItem) uiItem.setStatus('Файл уже загружен');
                     if (uiItem) uiItem.setProgress(100); // Сразу 100%
-                    if (queueItem.parentUi) queueItem.parentUi.updateProgress();
+                    if (queueItem.parentUi) queueItem.parentUi.completeFile(queueItem.filePath);
                     resolve();
                     return;
                 }
@@ -449,7 +483,7 @@ export class UploadManager {
                         const totalProgress = 40 + (networkPct * 0.6);
 
                         if (queueItem.parentUi) {
-                            queueItem.parentUi.updateProgress();
+                            queueItem.parentUi.updateProgress(queueItem.filePath, totalProgress);
                         }
                         if (uiItem) {
                             uiItem.setProgress(totalProgress);
@@ -465,6 +499,9 @@ export class UploadManager {
                             }
                             if (this.onUploadComplete && res.file_data) {
                                 this.onUploadComplete(res.file_data);
+                            }
+                            if (queueItem.parentUi) {
+                                queueItem.parentUi.completeFile(queueItem.filePath);
                             }
                             resolve();
                         } else {
@@ -488,7 +525,9 @@ export class UploadManager {
                 } else {
                     console.error('[UPLOAD] CRITICAL Exception in startUpload:', err);
                     if (uiItem) uiItem.setError('Ошибка обработки');
-                    if (queueItem.parentUi) queueItem.parentUi.setError('Ошибка обработки');
+                    if (queueItem.parentUi) {
+                        queueItem.parentUi.setError('Ошибка обработки', queueItem.filePath);
+                    }
                     reject(err);
                 }
             });

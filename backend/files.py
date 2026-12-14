@@ -289,7 +289,7 @@ def register_file_routes(app):
             else:
                 return error_response('Missing short_ids or folder_path', 400, correlation_id)
 
-            logger.info(f"[BULK DELETE] Completed | Deleted: {deleted_count}/{len(short_ids)} files | Errors: {len(errors)} | User: {user_id} | CorrelationID: {correlation_id}")
+            logger.info(f"[BULK DELETE] Completed | Deleted: {deleted_count} files | Errors: {len(errors)} | User: {user_id} | CorrelationID: {correlation_id}")
 
             return jsonify({
                 'success': True,

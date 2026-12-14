@@ -10,7 +10,7 @@ from backend.utils import compute_file_hash
 from datetime import datetime
 
 from .config import UPLOAD_FOLDER
-from .database import get_file_by_hash, insert_file, get_unique_name_by_hash, get_file_by_hash_and_folder
+from .database import insert_file, get_unique_name_by_hash, get_file_by_hash_and_folder
 from .utils import generate_short_id, format_file_size, compute_file_hash, safe_join_paths, validate_folder_path, get_or_create_correlation_id
 from .config_constants import SHORT_ID_LENGTH, HASH_LENGTH, MAX_UPLOAD_ATTEMPTS, RATE_LIMIT_UPLOAD, RATE_LIMIT_CHECK_FILE
 
@@ -71,7 +71,7 @@ def register_upload_routes(app):
             if not user_id:
                 return error_response('Требуется авторизация', 401, correlation_id)
             
-            existing = get_file_by_hash_and_folder(file_hash, user_id, folder_path) if folder_path else get_file_by_hash(file_hash)
+            existing = get_file_by_hash_and_folder(file_hash, user_id, folder_path)
                      
             if existing and existing.get('owner_id') == user_id:
                 response_data = {

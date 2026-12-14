@@ -467,11 +467,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     window.addEventListener('folderDeleted', (event) => {
         const folderPath = event.detail.folderPath;
-
-        console.log(`[APP] folderDeleted event received for: ${folderPath}`);
-        console.log(`[APP] Files before filter: ${allFiles.length}`);
-
-        const filesBefore = allFiles.length;
+        const deletedCount = Number(event.detail.deletedCount) || 0;
 
         allFiles = allFiles.filter(file => {
             const fileFolder = file.folder_path || '';
@@ -482,10 +478,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return true;
         });
 
-        const filesRemoved = filesBefore - allFiles.length;
-        console.log(`[APP] Files after filter: ${allFiles.length} (removed ${filesRemoved})`);
-
-        totalFilesCount = allFiles.length;
+        window.allFiles = allFiles;
+        totalFilesCount = Math.max(0, totalFilesCount - deletedCount);
 
         refreshGridFromState();
     });
