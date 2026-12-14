@@ -652,6 +652,9 @@ export async function addFileToGrid(filesListContainer, fileData) {
             return;
         }
 
+        const noFilesMsg = filesListContainer.querySelector('.no-files');
+        if (noFilesMsg) noFilesMsg.remove();
+
         let folderCard = filesListContainer.querySelector(`.file-card[data-folder-path="${escapeHtml(folderPath)}"]`);
 
         if (!folderCard) {
