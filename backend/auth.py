@@ -6,6 +6,14 @@ from .database import get_user_by_username, create_user, verify_password
 from backend.config_constants import RATE_LIMIT_LOGIN
 
 
+def is_valid_username(username):
+    return (
+        len(username) >= 4
+        and username[0].isalpha()
+        and all(character.isalpha() or character.isdecimal() for character in username[1:])
+    )
+
+
 def register_auth_routes(app):
     logger = logging.getLogger(__name__)
     client_logger = logging.getLogger('client_frontend')
@@ -32,7 +40,8 @@ def register_auth_routes(app):
 
         # 2. POST-запрос
         is_register = request.form.get('register') == '1'
-        username = request.form.get('username', '').strip()
+        submitted_username = request.form.get('username', '')
+        username = submitted_username if is_register else submitted_username.strip()
         password = request.form.get('password', '')
         password_confirm = request.form.get('password_confirm', '')
         invite_code = request.form.get('invite_code', '').strip().upper()
@@ -74,6 +83,10 @@ def register_auth_routes(app):
             try:
                 from backend.database import get_user_by_username, create_user, validate_invite_code, mark_invite_code_used
 
+                if not is_valid_username(username):
+                    return render_registration_error(
+                        'Логин должен содержать минимум 4 символа: первый — буква, далее только буквы и цифры'
+                    )
                 if len(password) < 6:
                     return render_registration_error('Пароль должен быть не менее 6 символов')
                 if password != password_confirm:
