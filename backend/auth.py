@@ -8,7 +8,7 @@ from backend.config_constants import RATE_LIMIT_LOGIN
 
 def is_valid_username(username):
     return (
-        len(username) >= 4
+        4 <= len(username) <= 15
         and username[0].isalpha()
         and all(character.isalpha() or character.isdecimal() for character in username[1:])
     )
@@ -85,7 +85,7 @@ def register_auth_routes(app):
 
                 if not is_valid_username(username):
                     return render_registration_error(
-                        'Логин должен содержать минимум 4 символа: первый — буква, далее только буквы и цифры'
+                        'Логин должен содержать от 4 до 15 символов: первый — буква, далее только буквы и цифры'
                     )
                 if len(password) < 6:
                     return render_registration_error('Пароль должен быть не менее 6 символов')
