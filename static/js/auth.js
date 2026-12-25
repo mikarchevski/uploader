@@ -96,10 +96,27 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     function validateUsername() {
-        if (usernameInput.value.trim() === '') {
+        const username = usernameInput.value;
+        if (username.trim() === '') {
             showError(usernameInput, usernameError, 'Введите имя пользователя');
             return false;
         }
+
+        if (isRegisterMode) {
+            const characters = Array.from(username);
+            const validUsername = characters.length >= 4
+                && /^\p{L}[\p{L}\p{Nd}]*$/u.test(username);
+
+            if (!validUsername) {
+                showError(
+                    usernameInput,
+                    usernameError,
+                    'Минимум 4 символа: первый — буква, далее только буквы и цифры'
+                );
+                return false;
+            }
+        }
+
         clearError(usernameInput, usernameError);
         return true;
     }
