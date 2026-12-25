@@ -105,13 +105,14 @@ document.addEventListener('DOMContentLoaded', () => {
         if (isRegisterMode) {
             const characters = Array.from(username);
             const validUsername = characters.length >= 4
+                && characters.length <= 15
                 && /^\p{L}[\p{L}\p{Nd}]*$/u.test(username);
 
             if (!validUsername) {
                 showError(
                     usernameInput,
                     usernameError,
-                    'Минимум 4 символа: первый — буква, далее только буквы и цифры'
+                    'От 4 до 15 символов: первый — буква, далее только буквы и цифры'
                 );
                 return false;
             }
